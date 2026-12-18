@@ -6,7 +6,7 @@ Next.js 15 (App Router) · TypeScript · Tailwind CSS v4 · TanStack Query · Ta
 
 ```bash
 npm install
-cp .env.example .env.local   # API URL yahan set hai
+cp .env.example .env.local   # API URL yahan set haiii
 npm run dev                  # http://localhost:3000
 ```
 
