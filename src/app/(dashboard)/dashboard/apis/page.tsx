@@ -8,16 +8,24 @@ import { Button } from "@/components/ui/button";
 import { DataTable } from "@/components/ui/data-table";
 import { Input } from "@/components/ui/input";
 import { OperatorMappingModal } from "@/components/apis/operator-mapping-modal";
-import { useApis, useSaveApi, useToggleApiStatus } from "@/hooks/useApis";
-import type { ProviderApi, ProviderApiInput, StatusMap, StringMap } from "@/services/apis.service";
+import {
+  useApis,
+  useSaveApi,
+  useToggleApiStatus,
+  useMappingKeys,
+} from "@/hooks/useApis";
+import type {
+  ProviderApi,
+  ProviderApiInput,
+  StatusMap,
+  StringMap,
+  MappingKey,
+  MappingFlow,
+  MappingKeysResponse,
+} from "@/services/apis.service";
+
 
 const apiHelper = createColumnHelper<ProviderApi>();
-
-
-
-
-
-
 
 
 
@@ -70,14 +78,12 @@ export default function ApisPage() {
               className="inline-flex items-center gap-2 text-xs font-semibold disabled:opacity-50"
             >
               <span
-                className={`relative inline-flex h-5 w-9 shrink-0 rounded-full transition-colors ${
-                  active ? "bg-emerald-500" : "bg-slate-300 dark:bg-white/20"
-                }`}
+                className={`relative inline-flex h-5 w-9 shrink-0 rounded-full transition-colors ${active ? "bg-emerald-500" : "bg-slate-300 dark:bg-white/20"
+                  }`}
               >
                 <span
-                  className={`absolute top-0.5 size-4 rounded-full bg-white shadow transition-transform ${
-                    active ? "translate-x-4" : "translate-x-0.5"
-                  }`}
+                  className={`absolute top-0.5 size-4 rounded-full bg-white shadow transition-transform ${active ? "translate-x-4" : "translate-x-0.5"
+                    }`}
                 />
               </span>
               <span className={active ? "text-emerald-700 dark:text-emerald-300" : "text-slate-500 dark:text-slate-400"}>
@@ -151,47 +157,6 @@ export default function ApisPage() {
     </div>
   );
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 
@@ -400,6 +365,35 @@ function toRows(def: MapDef, value: unknown): Row[] {
   return entries.map(([k, v]) => ({ k, v: Array.isArray(v) ? v.join(", ") : String(v ?? "") }));
 }
 
+
+
+function withRequiredRows(
+  rows: Row[],
+  mappingKeys: MappingKey[]
+): Row[] {
+  const requiredKeys = mappingKeys.filter((item) => item.required);
+
+  const requiredRows = requiredKeys.map((item) => {
+    const existing = rows.find((row) => row.k === item.key);
+
+    return {
+      k: item.key,
+      v: existing?.v ?? "",
+    };
+  });
+
+  const requiredKeySet = new Set(
+    requiredKeys.map((item) => item.key)
+  );
+
+  return [
+    ...requiredRows,
+    ...rows.filter((row) => !requiredKeySet.has(row.k)),
+  ];
+}
+
+
+
 function fromRows(def: MapDef, rows: Row[]): StringMap | StatusMap | undefined {
   const out: Record<string, string | string[]> = {};
   for (const { k, v } of rows) {
@@ -441,7 +435,10 @@ class FormError extends Error {
 }
 
 // Form → API body. Khaali fields nahi bhejte.
-function toPayload(form: FormState): ProviderApiInput {
+function toPayload(
+  form: FormState,
+  responseFlows: MappingFlow[]
+): ProviderApiInput {
   const name = form.text.name.trim();
   if (!name) throw new FormError("API Name zaroori hai", TABS[0].key);
   const body: Record<string, unknown> = { name };
@@ -463,7 +460,31 @@ function toPayload(form: FormState): ProviderApiInput {
       body[f.name] = f.type === "number" ? Number(v) : v;
     }
     for (const m of tab.maps) {
-      const v = fromRows(m, form.maps[m.name]);
+      let rowsToSave = form.maps[m.name] ?? [];
+
+      if (m.name.endsWith("response_mapping")) {
+        const responseFlow = responseFlows.find(
+          (flow) => flow.column === m.name
+        );
+
+        const requiredKeys =
+          responseFlow?.keys?.filter((item) => item.required) ?? [];
+
+        rowsToSave = withRequiredRows(rowsToSave, requiredKeys);
+
+        const missingKey = requiredKeys.find(
+          (item) => !rowsToSave.find((row) => row.k === item.key)?.v.trim()
+        );
+
+        if (missingKey) {
+          throw new FormError(
+            `${missingKey.desc || missingKey.key} zaroori hai`,
+            tab.key
+          );
+        }
+      }
+
+      const v = fromRows(m, rowsToSave);
       if (v) body[m.name] = v;
     }
   }
@@ -475,11 +496,44 @@ const fieldCls =
 
 type InsertTarget = { el: HTMLInputElement; apply: (value: string) => void };
 
+
+
 function ApiFormModal({ api, onClose }: { api: ProviderApi | null; onClose: () => void }) {
   const [form, setForm] = useState<FormState>(() => toFormState(api));
+
+  const { data: mappingKeysData, isLoading: isMappingKeysLoading } =
+    useMappingKeys();
   const [tabKey, setTabKey] = useState(TABS[0].key);
   const save = useSaveApi(onClose);
   const tab = TABS.find((t) => t.key === tabKey)!;
+
+
+  const responseFlowMap: Record<string, string> = {
+    main: "RECHARGE",
+    balance: "BALANCE",
+    status: "STATUS",
+    complaint: "COMPLAINT",
+    callback: "CALLBACK",
+  };
+
+  const requestFlowMap: Record<string, string> = {
+    main: "RECHARGE",
+    balance: "BALANCE",
+    status: "STATUS",
+    complaint: "COMPLAINT",
+  };
+
+  const requestFlow = mappingKeysData?.request.flows.find(
+    (flow) => flow.flow === requestFlowMap[tab.key]
+  );
+
+  const dynamicTokens = requestFlow?.variables ?? [];
+
+  const responseFlow = mappingKeysData?.response.flows.find(
+    (flow) => flow.flow === responseFlowMap[tab.key]
+  );
+
+  const dynamicResponseKeys = responseFlow?.keys ?? [];
 
   // Chip click par placeholder isi input mein cursor par jayega (default: URL)
   const urlRef = useRef<HTMLInputElement>(null);
@@ -520,7 +574,7 @@ function ApiFormModal({ api, onClose }: { api: ProviderApi | null; onClose: () =
     e.preventDefault();
     let input: ProviderApiInput;
     try {
-      input = toPayload(form);
+      input = toPayload(form, mappingKeysData?.response.flows ?? []);
     } catch (err) {
       if (err instanceof FormError) setTabKey(err.tab);
       toast.error((err as Error).message);
@@ -577,11 +631,10 @@ function ApiFormModal({ api, onClose }: { api: ProviderApi | null; onClose: () =
                   key={t.key}
                   type="button"
                   onClick={() => setTabKey(t.key)}
-                  className={`flex shrink-0 items-start gap-2 rounded-xl px-3 py-2.5 text-left transition ${
-                    t.key === tabKey
-                      ? "bg-brand-50 text-brand-700 ring-1 ring-brand-200 dark:bg-brand-600/15 dark:text-brand-200 dark:ring-brand-500/30"
-                      : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/5"
-                  }`}
+                  className={`flex shrink-0 items-start gap-2 rounded-xl px-3 py-2.5 text-left transition ${t.key === tabKey
+                    ? "bg-brand-50 text-brand-700 ring-1 ring-brand-200 dark:bg-brand-600/15 dark:text-brand-200 dark:ring-brand-500/30"
+                    : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/5"
+                    }`}
                 >
                   <span className="flex-1">
                     <span className="flex items-center gap-2 text-sm font-semibold">
@@ -646,9 +699,13 @@ function ApiFormModal({ api, onClose }: { api: ProviderApi | null; onClose: () =
               <Section key={m.name} title={m.label} hint={m.hint}>
                 <RowsEditor
                   def={m}
-                  rows={form.maps[m.name]}
+                  rows={withRequiredRows(
+                    form.maps[m.name],
+                    m.name.endsWith("response_mapping") ? dynamicResponseKeys : []
+                  )}
                   onChange={(rows) => setRows(m.name, rows)}
                   onValueFocus={m.kind === "kv" && m.name.endsWith("headers") ? track : undefined}
+                  mappingKeys={m.name.endsWith("response_mapping") ? dynamicResponseKeys : []}
                 />
               </Section>
             ))}
@@ -675,12 +732,30 @@ function ApiFormModal({ api, onClose }: { api: ProviderApi | null; onClose: () =
               </div>
             )}
 
-            {tab.tokens.length > 0 && (
+            {dynamicTokens.length > 0 && (
               <div className="space-y-2">
                 <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
                   Placeholders — click karo, cursor par add ho jayega
                 </p>
-                <TokenChips tokens={tab.tokens} onPick={insertToken} />
+
+                {isMappingKeysLoading ? (
+                  <p className="text-xs text-slate-400">Loading placeholders...</p>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {dynamicTokens.map((item) => (
+                      <button
+                        key={item.key}
+                        type="button"
+                        title={item.desc}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => insertToken(item.key)}
+                        className="rounded-lg border border-brand-200 bg-brand-50 px-2 py-1 font-mono text-xs font-semibold text-brand-700 hover:bg-brand-100 dark:border-brand-500/30 dark:bg-brand-600/15 dark:text-brand-200"
+                      >
+                        {`{{${item.key}}}`}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
 
@@ -756,11 +831,13 @@ function RowsEditor({
   rows,
   onChange,
   onValueFocus,
+  mappingKeys = [],
 }: {
   def: MapDef;
   rows: Row[];
   onChange: (rows: Row[]) => void;
   onValueFocus?: (apply: (value: string) => void) => (e: React.FocusEvent<HTMLInputElement>) => void;
+  mappingKeys?: MappingKey[];
 }) {
   const update = (i: number, patch: Partial<Row>) => onChange(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
 
@@ -775,6 +852,7 @@ function RowsEditor({
         <div key={i} className="grid grid-cols-[1fr_1.4fr_auto] gap-2">
           <input
             value={r.k}
+            readOnly={mappingKeys.some((item) => item.key === r.k && item.required)}
             onChange={(e) => update(i, { k: e.target.value })}
             spellCheck={false}
             className={`${fieldCls} font-mono text-xs ${def.kind === "status" ? "font-bold" : ""}`}
@@ -789,8 +867,9 @@ function RowsEditor({
           />
           <button
             type="button"
+            disabled={mappingKeys.some((item) => item.key === r.k && item.required)}
             onClick={() => onChange(rows.filter((_, j) => j !== i))}
-            className="grid size-10 place-items-center rounded-xl text-slate-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/10"
+            className="grid size-10 place-items-center rounded-xl text-slate-400 hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-slate-400 dark:hover:bg-red-500/10"
             aria-label="Row hatao"
           >
             <Trash2 className="size-4" />

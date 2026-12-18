@@ -13,11 +13,25 @@ import {
   type OperatorMappingInput,
   type ProviderApiInput,
 } from "@/services/apis.service";
+import {
+  getMappingKeys,
+  type MappingKeysResponse,
+} from "@/services/apis.service";
 
 // 📋 APIs list
 export function useApis() {
   return useQuery({ queryKey: ["apis"], queryFn: getApis });
 }
+
+
+export function useMappingKeys() {
+  return useQuery<MappingKeysResponse>({
+    queryKey: ["mapping-keys"],
+    queryFn: getMappingKeys,
+    staleTime: 5 * 60 * 1000,
+  });
+}
+
 
 // ➕ / ✏️ id ho toh update, warna create
 export function useSaveApi(onDone: () => void) {

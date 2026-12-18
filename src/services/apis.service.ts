@@ -20,6 +20,36 @@ export type ProviderApi = {
   balance_url: string | null;
   status_url: string | null;
   callback_ip: string | null;
+
+  // Balance Check
+  balance_method: string | null;
+  balance_headers: StringMap | null;
+  balance_request_template: StringMap | null;
+  balance_response_mapping: StringMap | null;
+  balance_status_mapping: StatusMap | null;
+
+  // Transaction Status
+  status_method: string | null;
+  status_headers: StringMap | null;
+  status_request_template: StringMap | null;
+  status_response_mapping: StringMap | null;
+  txn_status_mapping: StatusMap | null;
+
+  // Complaint
+  complaint_url: string | null;
+  complain_method: string | null;
+  complaint_headers: StringMap | null;
+  complaint_request_template: StringMap | null;
+  complaint_response_mapping: StringMap | null;
+  complaint_status_mapping: StatusMap | null;
+
+  // Callback
+  callback_url: string | null;
+  callback_method: string | null;
+  callback_headers: StringMap | null;
+  callback_response_mapping: StringMap | null;
+  callback_status_mapping: StatusMap | null;
+
   headers: StringMap | null;
   request_template: StringMap | null;
   response_mapping: StringMap | null;
@@ -40,6 +70,35 @@ export type ProviderApiInput = {
   status_url?: string;
   balance_url?: string;
   callback_ip?: string;
+
+    // Balance Check
+  balance_method?: string;
+  balance_headers?: StringMap;
+  balance_request_template?: StringMap;
+  balance_response_mapping?: StringMap;
+  balance_status_mapping?: StatusMap;
+
+  // Transaction Status
+  status_method?: string;
+  status_headers?: StringMap;
+  status_request_template?: StringMap;
+  status_response_mapping?: StringMap;
+  txn_status_mapping?: StatusMap;
+
+  // Complaint
+  complaint_url?: string;
+  complain_method?: string;
+  complaint_headers?: StringMap;
+  complaint_request_template?: StringMap;
+  complaint_response_mapping?: StringMap;
+  complaint_status_mapping?: StatusMap;
+
+  // Callback
+  callback_url?: string;
+  callback_method?: string;
+  callback_headers?: StringMap;
+  callback_response_mapping?: StringMap;
+  callback_status_mapping?: StatusMap;
   headers?: StringMap;
   request_template?: StringMap;
   response_mapping?: StringMap;
@@ -75,6 +134,35 @@ export type OperatorMappingInput = {
   surcharge?: boolean;
 };
 
+
+
+export type MappingKey = {
+  key: string;
+  desc: string;
+  required?: boolean;
+};
+
+export type MappingFlow = {
+  flow: string;
+  column: string;
+  keys?: MappingKey[];
+  variables?: MappingKey[];
+  required?: string[][];
+};
+
+export type MappingKeysResponse = {
+  response: {
+    keys: MappingKey[];
+    flows: MappingFlow[];
+  };
+  request: {
+    variables: MappingKey[];
+    flows: MappingFlow[];
+  };
+};
+
+
+
 export type Category = { id: string; name: string; status: boolean | number };
 
 // categories API fail ho toh yahi category use hogi
@@ -92,6 +180,15 @@ export const getApis = async (): Promise<ProviderApi[]> => {
   const res = await axiosInstance.get("/apis/exchange");
   return unwrap<ProviderApi[]>(res.data) ?? [];
 };
+
+
+export const getMappingKeys = async (): Promise<MappingKeysResponse> => {
+  const response = await axiosInstance.get("/apis/mapping-keys");
+
+  return unwrap<MappingKeysResponse>(response.data);
+};
+
+
 
 // ➕ Nayi API banana
 export const createApi = async (input: ProviderApiInput) => {
