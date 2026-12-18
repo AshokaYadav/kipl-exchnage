@@ -51,12 +51,9 @@ export default function StockPage() {
       stockHelper.accessor((s) => s.api?.name ?? "", { id: "api", header: "API" }),
       stockHelper.accessor("amount", {
         header: "Amount",
-        cell: (i) => (
-          <span>
-            ₹{i.getValue()}{" "}
-            <span className="text-xs text-slate-400">({i.row.original.amount_type})</span>
-          </span>
-        ),
+        // ALLAMOUNT ya khali amount par "Any Amount", baaki par ₹ value
+        cell: (i) =>
+          i.row.original.amount_type === "ALLAMOUNT" || !i.getValue() ? "Any Amount" : `₹${i.getValue()}`,
       }),
       stockHelper.display({
         id: "circles",
