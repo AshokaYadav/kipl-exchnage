@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { DataTable } from "@/components/ui/data-table";
 import { Input } from "@/components/ui/input";
 import { OperatorMappingModal } from "@/components/apis/operator-mapping-modal";
+import { axiosInstance } from "@/lib/axios";
 import {
   useApis,
   useSaveApi,
@@ -34,8 +35,91 @@ export default function ApisPage() {
   // undefined = form band, null = nayi API, object = edit
   const [editing, setEditing] = useState<ProviderApi | null | undefined>(undefined);
   const [mappingApi, setMappingApi] = useState<ProviderApi | null>(null);
+
+  const [apiBalances, setApiBalances] = useState<Record<string, number>>({});
+  const [apiBalanceLoading, setApiBalanceLoading] = useState<Record<string, boolean>>({});
+
   const toggleStatus = useToggleApiStatus();
   const togglingId = toggleStatus.isPending ? toggleStatus.variables?.id : undefined;
+
+
+
+  const handleCheckApiBalance = async (apiId: string) => {
+    setApiBalanceLoading((prev) => ({ ...prev, [apiId]: true }));
+
+    try {
+      const response = await axiosInstance.post(
+        `/apis/balance/${apiId}`
+      );
+
+      const result = response.data;
+
+      const topError =
+        result?.err ||
+        result?.error ||
+        (result?.success === false ? result?.message : null);
+
+      if (topError) {
+        throw new Error(
+          typeof topError === "object" ? JSON.stringify(topError) : String(topError)
+        );
+      }
+
+      const responseData = result?.data;
+
+      if (
+        responseData &&
+        (responseData.success === false ||
+          responseData.err ||
+          responseData.error ||
+          responseData.msg)
+      ) {
+        const nestedError =
+          responseData.message ||
+          responseData.error ||
+          responseData.err ||
+          responseData.msg ||
+          responseData.description;
+
+        if (nestedError) {
+          throw new Error(
+            typeof nestedError === "object"
+              ? JSON.stringify(nestedError)
+              : String(nestedError)
+          );
+        }
+      }
+
+      const rawBalance =
+        result?.balance !== undefined
+          ? result.balance
+          : responseData?.balance !== undefined
+            ? responseData.balance
+            : typeof responseData === "number"
+              ? responseData
+              : responseData?.wallet?.balance !== undefined
+                ? responseData.wallet.balance
+                : 0;
+
+      const liveBalance = Number(rawBalance);
+
+      if (!Number.isFinite(liveBalance)) {
+        throw new Error("Invalid API balance received");
+      }
+
+      setApiBalances((prev) => ({ ...prev, [apiId]: liveBalance }));
+      toast.success("Live balance checked successfully!");
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Failed to fetch live balance"
+      );
+    } finally {
+      setApiBalanceLoading((prev) => ({ ...prev, [apiId]: false }));
+    }
+  };
+
+
+
 
   const columns = useMemo(
     () => [
@@ -51,6 +135,55 @@ export default function ApisPage() {
       }),
       apiHelper.accessor("admin_status", { header: "Admin Status" }),
       apiHelper.accessor("admin_reason", { header: "Why Deactivated" }),
+
+
+      // apiHelper.display({
+      //   id: "walletBalance",
+      //   header: "Wallet Balance",
+      //   cell: (i) => {
+      //     const balance = Number(i.row.original.wallet?.balance ?? 0);
+
+      //     return (
+      //       <span className="font-medium tabular-nums">
+      //         ₹{balance.toLocaleString("en-IN", {
+      //           minimumFractionDigits: 2,
+      //           maximumFractionDigits: 2,
+      //         })}
+      //       </span>
+      //     );
+      //   },
+      // }),
+      apiHelper.display({
+        id: "apiBalance",
+        header: "API Balance",
+        cell: (i) => {
+          const apiId = String(i.row.original.id);
+          const balance = apiBalances[apiId];
+          const isChecking = apiBalanceLoading[apiId] ?? false;
+
+          return (
+            <div className="flex flex-col items-start gap-2">
+              <span className="font-medium tabular-nums">
+                {balance !== undefined
+                  ? `₹${balance.toLocaleString("en-IN", {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                  })}`
+                  : "—"}
+              </span>
+
+              <button
+                type="button"
+                onClick={() => handleCheckApiBalance(apiId)}
+                disabled={isChecking}
+                className="rounded-md border px-2.5 py-1 text-xs font-medium transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {isChecking ? "Checking..." : "Check Balance"}
+              </button>
+            </div>
+          );
+        },
+      }),
       // apiHelper.accessor("type", { header: "Type" }),
       // apiHelper.accessor("method", { header: "Method" }),
       // apiHelper.accessor("url", {
@@ -114,7 +247,13 @@ export default function ApisPage() {
         ),
       }),
     ],
-    [toggleStatus.mutate, togglingId]
+    [
+      toggleStatus.mutate,
+      togglingId,
+      apiBalances,
+      apiBalanceLoading,
+      handleCheckApiBalance,
+    ]
   );
 
   return (
@@ -286,52 +425,52 @@ const TABS: TabDef[] = [
 type Row = { k: string; v: string };
 type FormState = { text: Record<string, string>; maps: Record<string, Row[]> };
 
-const OK_FAIL = { SUCCESS: ["SUCCESS", "001", "OK", "1", "true"], FAILED: ["FAILED", "0", "ERROR", "false"] };
+// const OK_FAIL = { SUCCESS: ["SUCCESS", "001", "OK", "1", "true"], FAILED: ["FAILED", "0", "ERROR", "false"] };
 
 // Nayi API ke liye sample values (backend ke example se)
-const SAMPLE_URL: Record<string, string> = {
-  url: "?username={{api_user}}&password={{api_pass}}&mobile={{mobile}}&amount={{amount}}&operator={{operator}}&client_id={{client_id}}",
-  balance_url: "?username={{api_user}}&password={{api_pass}}&apikey={{apikey}}",
-  status_url: "?username={{api_user}}&password={{api_pass}}&mobile={{mobile}}&txn_id={{transaction_id}}",
-  complaint_url: "?username={{api_user}}&password={{api_pass}}&mobile={{mobile}}&txn_id={{transaction_id}}&message={{message}}",
-};
+// const SAMPLE_URL: Record<string, string> = {
+//   url: "?username={{api_user}}&password={{api_pass}}&mobile={{mobile}}&amount={{amount}}&operator={{operator}}&client_id={{client_id}}",
+//   balance_url: "?username={{api_user}}&password={{api_pass}}&apikey={{apikey}}",
+//   status_url: "?username={{api_user}}&password={{api_pass}}&mobile={{mobile}}&txn_id={{transaction_id}}",
+//   complaint_url: "?username={{api_user}}&password={{api_pass}}&mobile={{mobile}}&txn_id={{transaction_id}}&message={{message}}",
+// };
 
-const SAMPLE_MAPS: Record<string, StringMap | StatusMap> = {
-  headers: { "Content-Type": "application/json" },
-  response_mapping: { status: "status", txn_id: "transaction_id", operator_id: "operator_id", message: "msg" },
-  status_mapping: { SUCCESS: ["SUCCESS", "1"], PENDING: ["PENDING", "2"], FAILED: ["FAILED", "0"] },
-  balance_response_mapping: { status: "status", balance: "balance", message: "msg" },
-  balance_status_mapping: OK_FAIL,
-  status_response_mapping: {
-    status: "status",
-    txn_id: "transaction_id",
-    operator_id: "operator_id",
-    message: "msg",
-    hit_id: "hit_id",
-    rec_api_id: "rec_api_id",
-  },
-  txn_status_mapping: { SUCCESS: OK_FAIL.SUCCESS, PENDING: ["PENDING", "2", "PROCESSING", "queued"], FAILED: OK_FAIL.FAILED },
-  complaint_response_mapping: { status: "status", message: "msg", complaint_id: "complaint_id" },
-  complaint_status_mapping: OK_FAIL,
-  callback_response_mapping: {
-    status: "status",
-    txn_id: "txnid",
-    api_ref: "refid",
-    operator_ref: "operatorrefno",
-    mobile: "mobileno",
-    amount: "amount",
-    message: "statusDetails",
-    errorMsg: "errorMsg",
-    raw_status: "statuscode",
-    operator_name: "operatorname",
-    circle_name: "circlename",
-  },
-  callback_status_mapping: {
-    SUCCESS: ["SUCCESS", "001", "OK", "TXN_SUCCESS", "1", "true", "sent", "SUCCESSFUL"],
-    PENDING: ["PENDING", "0", "2", "PROCESSING", "queued"],
-    FAILED: ["FAILED", "ERROR", "FAILURE", "TXN_FAILED", "false", "failed"],
-  },
-};
+// const SAMPLE_MAPS: Record<string, StringMap | StatusMap> = {
+//   headers: { "Content-Type": "application/json" },
+//   response_mapping: { status: "status", txn_id: "transaction_id", operator_id: "operator_id", message: "msg" },
+//   status_mapping: { SUCCESS: ["SUCCESS", "1"], PENDING: ["PENDING", "2"], FAILED: ["FAILED", "0"] },
+//   balance_response_mapping: { status: "status", balance: "balance", message: "msg" },
+//   balance_status_mapping: OK_FAIL,
+//   status_response_mapping: {
+//     status: "status",
+//     txn_id: "transaction_id",
+//     operator_id: "operator_id",
+//     message: "msg",
+//     hit_id: "hit_id",
+//     rec_api_id: "rec_api_id",
+//   },
+//   txn_status_mapping: { SUCCESS: OK_FAIL.SUCCESS, PENDING: ["PENDING", "2", "PROCESSING", "queued"], FAILED: OK_FAIL.FAILED },
+//   complaint_response_mapping: { status: "status", message: "msg", complaint_id: "complaint_id" },
+//   complaint_status_mapping: OK_FAIL,
+//   callback_response_mapping: {
+//     status: "status",
+//     txn_id: "txnid",
+//     api_ref: "refid",
+//     operator_ref: "operatorrefno",
+//     mobile: "mobileno",
+//     amount: "amount",
+//     message: "statusDetails",
+//     errorMsg: "errorMsg",
+//     raw_status: "statuscode",
+//     operator_name: "operatorname",
+//     circle_name: "circlename",
+//   },
+//   callback_status_mapping: {
+//     SUCCESS: ["SUCCESS", "001", "OK", "TXN_SUCCESS", "1", "true", "sent", "SUCCESSFUL"],
+//     PENDING: ["PENDING", "0", "2", "PROCESSING", "queued"],
+//     FAILED: ["FAILED", "ERROR", "FAILURE", "TXN_FAILED", "false", "failed"],
+//   },
+// };
 
 // url + template → "url?key=value&..." (braces encode nahi karte, taaki {{mobile}} padhne mein aaye)
 function joinUrl(url: unknown, template: unknown): string {
@@ -358,12 +497,13 @@ function splitUrl(full: string): { url: string; template: StringMap } {
 
 function toRows(def: MapDef, value: unknown): Row[] {
   const entries = Object.entries((value as Record<string, string | string[]>) ?? {});
-  if (!entries.length && def.kind === "status") {
-    return ["SUCCESS", "PENDING", "FAILED"].map((k) => ({ k, v: "" }));
-  }
+  // if (!entries.length && def.kind === "status") {
+  //   return ["SUCCESS", "PENDING", "FAILED"].map((k) => ({ k, v: "" }));
+  // }
   if (!entries.length) return [{ k: "", v: "" }];
   return entries.map(([k, v]) => ({ k, v: Array.isArray(v) ? v.join(", ") : String(v ?? "") }));
 }
+
 
 
 
@@ -413,11 +553,15 @@ function toFormState(api: ProviderApi | null): FormState {
   const form: FormState = { text: { name: api?.name ?? "" }, maps: {} };
   for (const tab of TABS) {
     if (tab.url) {
-      form.text[tab.url.name] = api ? joinUrl(api[tab.url.name], api[tab.url.template]) : SAMPLE_URL[tab.url.name] ?? "";
+      form.text[tab.url.name] = api
+        ? joinUrl(api[tab.url.name], api[tab.url.template])
+        : "";
     }
     if (tab.methodField) form.text[tab.methodField] = (api?.[tab.methodField] as string) ?? "";
     for (const f of tab.text) form.text[f.name] = api?.[f.name] == null ? "" : String(api[f.name]);
-    for (const m of tab.maps) form.maps[m.name] = toRows(m, api ? api[m.name] : SAMPLE_MAPS[m.name]);
+    for (const m of tab.maps) {
+      form.maps[m.name] = toRows(m, api ? api[m.name] : undefined);
+    }
   }
   form.text.method ||= "POST";
   if (!api) {
@@ -437,7 +581,8 @@ class FormError extends Error {
 // Form → API body. Khaali fields nahi bhejte.
 function toPayload(
   form: FormState,
-  responseFlows: MappingFlow[]
+  responseFlows: MappingFlow[],
+  isEdit: boolean
 ): ProviderApiInput {
   const name = form.text.name.trim();
   if (!name) throw new FormError("API Name zaroori hai", TABS[0].key);
@@ -467,21 +612,28 @@ function toPayload(
           (flow) => flow.column === m.name
         );
 
-        const requiredKeys =
-          responseFlow?.keys?.filter((item) => item.required) ?? [];
+        // const requiredKeys =
+        //   responseFlow?.keys?.filter((item) => item.required) ?? [];
 
-        rowsToSave = withRequiredRows(rowsToSave, requiredKeys);
+        // rowsToSave = withRequiredRows(
+        //   rowsToSave,
+        //   responseFlow?.keys ?? []
+        // );
 
-        const missingKey = requiredKeys.find(
-          (item) => !rowsToSave.find((row) => row.k === item.key)?.v.trim()
+        // const missingKey = requiredKeys.find(
+        //   (item) => !rowsToSave.find((row) => row.k === item.key)?.v.trim()
+        // );
+
+        // if (isEdit && missingKey) {
+        //   throw new FormError(
+        //     `${missingKey.desc || missingKey.key} zaroori hai`,
+        //     tab.key
+        //   );
+        // }
+        rowsToSave = withRequiredRows(
+          rowsToSave,
+          responseFlow?.keys ?? []
         );
-
-        if (missingKey) {
-          throw new FormError(
-            `${missingKey.desc || missingKey.key} zaroori hai`,
-            tab.key
-          );
-        }
       }
 
       const v = fromRows(m, rowsToSave);
@@ -535,6 +687,69 @@ function ApiFormModal({ api, onClose }: { api: ProviderApi | null; onClose: () =
 
   const dynamicResponseKeys = responseFlow?.keys ?? [];
 
+
+
+  useEffect(() => {
+    if (!mappingKeysData) return;
+
+    setForm((prev) => {
+      const updatedMaps = { ...prev.maps };
+
+      for (const currentTab of TABS) {
+        const flowName = responseFlowMap[currentTab.key];
+
+        if (!flowName) continue;
+
+        const flow = mappingKeysData.response.flows.find(
+          (item) => item.flow === flowName
+        );
+
+        if (!flow) continue;
+
+        const flowKeys = flow.keys ?? [];
+
+
+        for (const mapping of currentTab.maps) {
+          if (!mapping.name.endsWith("response_mapping")) continue;
+
+          const existingRows = updatedMaps[mapping.name] ?? [];
+
+          const requiredRows = flowKeys
+            .filter((item) => item.required)
+            .map((item) => ({
+              k: item.key,
+              v: existingRows.find((row) => row.k === item.key)?.v ?? "",
+            }));
+
+          const optionalRows = flowKeys
+            .filter((item) => !item.required)
+            .flatMap((item) => {
+              const existing = existingRows.find(
+                (row) => row.k === item.key
+              );
+
+              return existing?.v.trim()
+                ? [{ k: item.key, v: existing.v }]
+                : [];
+            });
+
+          const customRows = existingRows.filter(
+            (row) => !flowKeys.some((item) => item.key === row.k)
+          );
+
+          updatedMaps[mapping.name] = [
+            ...requiredRows,
+            ...optionalRows,
+            ...customRows,
+          ];
+        }
+      }
+
+      return { ...prev, maps: updatedMaps };
+    });
+  }, [mappingKeysData, api?.id]);
+
+
   // Chip click par placeholder isi input mein cursor par jayega (default: URL)
   const urlRef = useRef<HTMLInputElement>(null);
   const target = useRef<InsertTarget | null>(null);
@@ -572,9 +787,19 @@ function ApiFormModal({ api, onClose }: { api: ProviderApi | null; onClose: () =
 
   const onSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+
+    if (isMappingKeysLoading || !mappingKeysData) {
+      toast.error("Mapping keys load ho rahi hain. Please wait.");
+      return;
+    }
+
     let input: ProviderApiInput;
     try {
-      input = toPayload(form, mappingKeysData?.response.flows ?? []);
+      input = toPayload(
+        form,
+        mappingKeysData?.response.flows ?? [],
+        Boolean(api?.id)
+      );
     } catch (err) {
       if (err instanceof FormError) setTabKey(err.tab);
       toast.error((err as Error).message);

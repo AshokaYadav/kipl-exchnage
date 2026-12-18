@@ -71,7 +71,7 @@ export type ProviderApiInput = {
   balance_url?: string;
   callback_ip?: string;
 
-    // Balance Check
+  // Balance Check
   balance_method?: string;
   balance_headers?: StringMap;
   balance_request_template?: StringMap;
