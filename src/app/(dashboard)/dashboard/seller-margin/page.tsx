@@ -421,7 +421,7 @@ const EMPTY: FormState = {
   operator_id: "",
   amount_type: "MULTIPLE",
   amount: "",
-  circle_type: "ALL",
+  circle_type: "ALLCIRCLE",
   circle: [],
   margin: "",
   limit_amount: "",
@@ -432,7 +432,7 @@ function toPayload(f: FormState): StockInput {
   if (!f.api_id) throw new Error("API chuno");
   if (!f.category_id) throw new Error("Category chuno");
   if (!f.operator_id) throw new Error("Operator chuno");
-  if (f.amount_type !== "ALL" && !f.amount.trim()) throw new Error("Amount daalo");
+  if (f.amount_type !== "ALLAMOUNT" && !f.amount.trim()) throw new Error("Amount daalo");
 
   const margin = Number(f.margin);
   if (f.margin.trim() === "" || Number.isNaN(margin)) throw new Error("Sahi margin daalo");
@@ -444,7 +444,7 @@ function toPayload(f: FormState): StockInput {
     operator_id: f.operator_id,
     category_id: f.category_id,
     amount_type: f.amount_type,
-    amount: f.amount.trim(),
+    amount: f.amount_type === "ALLAMOUNT" ? "" : f.amount.trim(),
     circle_type: f.circle_type,
     circle: f.circle_type === "MULTIPLE" ? f.circle : [],
     margin,
@@ -572,7 +572,7 @@ function StockFormModal({ circles, onClose }: { circles: Named[]; onClose: () =>
             }}
           >
             <option value="MULTIPLE">MULTIPLE</option>
-            <option value="ALL">ALL</option>
+            <option value="ALLAMOUNT">ALL</option>
             <option value="RANGE">RANGE</option>
           </Select>
 
@@ -581,8 +581,8 @@ function StockFormModal({ circles, onClose }: { circles: Named[]; onClose: () =>
             label="Amount"
             name="amount"
             value={form.amount}
-            disabled={form.amount_type === "ALL"}
-            placeholder={form.amount_type === "ALL" ? "ANY AMOUNT" : isRange ? "e.g. 500-1000" : "e.g. 500,1000,1500"}
+            disabled={form.amount_type === "ALLAMOUNT"}
+            placeholder={form.amount_type === "ALLAMOUNT" ? "ANY AMOUNT" : isRange ? "e.g. 500-1000" : "e.g. 500,1000,1500"}
             onChange={(e) => set("amount", e.target.value)}
           />
 
