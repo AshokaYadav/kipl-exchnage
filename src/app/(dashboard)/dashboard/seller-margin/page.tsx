@@ -455,7 +455,7 @@ function toPayload(f: FormState): StockInput {
 
 function StockFormModal({ circles, onClose }: { circles: Named[]; onClose: () => void }) {
   const [form, setForm] = useState<FormState>(EMPTY);
-  // RANGE bhi API ko MULTIPLE hi jaata hai, ye sirf placeholder ke liye hai
+  // RANGE ab API ko "RANGE" hi jaata hai; isRange sirf placeholder ke liye hai
   const [isRange, setIsRange] = useState(false);
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -568,7 +568,7 @@ function StockFormModal({ circles, onClose }: { circles: Named[]; onClose: () =>
             value={isRange ? "RANGE" : form.amount_type}
             onChange={(v) => {
               setIsRange(v === "RANGE");
-              set("amount_type", v === "RANGE" ? "MULTIPLE" : v);
+              set("amount_type", v);
             }}
           >
             <option value="MULTIPLE">MULTIPLE</option>
